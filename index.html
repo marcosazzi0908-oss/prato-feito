@@ -104,6 +104,12 @@ input,select{min-height:46px;font-size:16px;border:1px solid var(--line);border-
 .lst div{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0}
 .note{font-size:13px;color:var(--mute)}
 .note a{color:var(--ab2)}
+.rmac{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0 14px 8px;font-size:13px;color:var(--mute)}
+.rmac b{color:var(--ink);font-weight:600}
+.ref .it[data-ed]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.it.arr{opacity:.3}
+.it.ghost{position:fixed;z-index:60;pointer-events:none;background:var(--card);border:1px solid var(--ab);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.35);transform:scale(1.03)}
+.ref.alvo{outline:3px dashed var(--ab);outline-offset:-3px}
 .empty{padding:6px 14px 2px;font-size:14px;color:var(--mute)}
 /* folha de adicionar */
 .sheet{position:fixed;inset:0;background:var(--bg);z-index:10;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
@@ -333,7 +339,10 @@ function telaDiario() {
     const its = (S.diario[dia] || []).filter(e => e.r === id);
     const kc = its.reduce((a, e) => a + e.kcal, 0);
     const deOntem = ontem.filter(e => e.r === id);
-    return `<section class="ref"><header><h2>${nm}</h2><b>${its.length ? fmt(kc) + ' kcal' : ''}</b></header>
+    const soma = k => its.reduce((a, e) => a + (e[k] || 0), 0);
+    const fib = its.reduce((a, e) => a + (alimento(e.ref)?.fib || 0) * e.gr / 100, 0);
+    return `<section class="ref" data-r="${id}"><header><h2>${nm}</h2><b>${its.length ? fmt(kc) + ' kcal' : ''}</b></header>
+      ${its.length ? `<div class="rmac"><span>Carbo <b>${fmt(soma('c'))} g</b></span><span>Proteína <b>${fmt(soma('p'))} g</b></span><span>Fibra <b>${fmt1(fib)} g</b></span></div>` : ''}
       ${its.map(e => `<button class="it" data-ed="${e.id}"><span class="nm">${esc(e.nome)}</span><span class="q">${esc(e.desc)}</span><span class="k">${fmt(e.kcal)}</span></button>`).join('')}
       ${its.length ? '' : '<p class="empty">Nada registrado.</p>'}
       <div class="acts"><button class="btn p" data-add="${id}">+ Adicionar</button>
@@ -356,20 +365,91 @@ function telaDiario() {
         <div class="mac">${mac.map(([n, v, a]) => `<div class="row"><span>${n}</span><div class="bar"><i style="width:${a ? Math.min(100, v / a * 100) : 0}%"></i></div><span>${fmt(v)}${a ? ' / ' + fmt(a) : ''} g</span></div>`).join('')}</div>
         ${m ? '' : '<div class="meta0">Defina peso, altura e objetivo para o app calcular sua meta diária.<br><button class="btn p" id="irMeta">Definir minha meta</button></div>'}
       </div>
-      <div class="refs">${refs}</div>
+      <div class="refs">${refs}${(S.diario[dia] || []).length ? '<p class="note">Para trocar um alimento de refeição, segure e arraste até a outra.</p>' : ''}</div>
     </div>`;
   $('#prev').onclick = () => { dia = somaDias(dia, -1); render(); };
   $('#next').onclick = () => { dia = somaDias(dia, 1); render(); };
   $('#hj').onclick = () => { dia = hoje(); render(); };
   if ($('#irMeta')) $('#irMeta').onclick = () => irPara('perfil');
   document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => abrirBusca(b.dataset.add));
-  document.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editarEntrada(b.dataset.ed));
+  document.querySelectorAll('[data-ed]').forEach(b => {
+    b.onclick = () => { if (Date.now() - soltouEm > 400) editarEntrada(b.dataset.ed); };
+    arrastavel(b);
+  });
   document.querySelectorAll('[data-sv]').forEach(b => b.onclick = () => telaSalvarCombo(b.dataset.sv));
   document.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => {
     const src = (S.diario[somaDias(dia, -1)] || []).filter(e => e.r === b.dataset.rep);
     (S.diario[dia] ||= []).push(...src.map(e => ({ ...e, id: uid(), t: Date.now() })));
     salvar(); render(); toast(`${src.length} ${src.length > 1 ? 'itens copiados' : 'item copiado'}`);
   });
+}
+
+// ───────── arrastar um item para outra refeição ─────────
+// toque: segurar ~0,35 s e arrastar (antes disso, mexer o dedo rola a tela); mouse: arrastar direto
+let soltouEm = 0;
+function arrastavel(el) {
+  let st = null;
+  const alvo = (x, y) => document.elementFromPoint(x, y)?.closest('section.ref[data-r]');
+  const comecar = () => {
+    st.on = true;
+    const r = el.getBoundingClientRect();
+    st.dx = st.x0 - r.left; st.dy = st.y0 - r.top;
+    st.gh = el.cloneNode(true); st.gh.className = 'it ghost';
+    Object.assign(st.gh.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px' });
+    document.body.append(st.gh); el.classList.add('arr');
+    navigator.vibrate?.(25);
+  };
+  const mover = (x, y) => {
+    st.gh.style.left = (x - st.dx) + 'px'; st.gh.style.top = (y - st.dy) + 'px';
+    const a = alvo(x, y);
+    if (a !== st.a) { st.a?.classList.remove('alvo'); st.a = a; a?.classList.add('alvo'); }
+    clearInterval(st.rol); // rola a tela perto das bordas
+    const v = y < 70 ? -14 : y > innerHeight - 110 ? 14 : 0;
+    if (v) st.rol = setInterval(() => scrollBy(0, v), 16);
+  };
+  const terminar = () => {
+    if (!st) return;
+    clearTimeout(st.t); clearInterval(st.rol);
+    if (st.on) {
+      st.gh.remove(); el.classList.remove('arr'); st.a?.classList.remove('alvo');
+      soltouEm = Date.now();
+      if (st.a) moverEntrada(el.dataset.ed, st.a.dataset.r);
+    }
+    st = null;
+  };
+  // toque
+  el.addEventListener('touchstart', e => {
+    const p = e.touches[0]; st = { x0: p.clientX, y0: p.clientY };
+    st.t = setTimeout(comecar, 350);
+  }, { passive: true });
+  el.addEventListener('touchmove', e => {
+    if (!st) return;
+    const p = e.touches[0];
+    if (!st.on) { if (Math.hypot(p.clientX - st.x0, p.clientY - st.y0) > 10) { clearTimeout(st.t); st = null; } return; }
+    e.preventDefault(); mover(p.clientX, p.clientY);
+  }, { passive: false });
+  el.addEventListener('touchend', e => { if (st?.on) e.preventDefault(); terminar(); });
+  el.addEventListener('touchcancel', terminar);
+  el.addEventListener('contextmenu', e => { if (st) e.preventDefault(); });
+  // mouse
+  el.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    st = { x0: e.clientX, y0: e.clientY, mouse: 1 };
+    const mm = ev => {
+      if (!st) return;
+      if (!st.on) { if (Math.hypot(ev.clientX - st.x0, ev.clientY - st.y0) < 6) return; comecar(); }
+      ev.preventDefault(); mover(ev.clientX, ev.clientY);
+    };
+    const mu = () => { removeEventListener('mousemove', mm); removeEventListener('mouseup', mu); terminar(); };
+    addEventListener('mousemove', mm); addEventListener('mouseup', mu);
+  });
+}
+function moverEntrada(id, r) {
+  const e = (S.diario[dia] || []).find(x => x.id === id);
+  if (!e || e.r === r) return;
+  const antes = e.r;
+  e.r = r; e.t = Date.now(); salvar(); render();
+  toast(`Movido para ${nomeRef(r)}`, () => { e.r = antes; salvar(); render(); });
 }
 
 function telaSemana() {
