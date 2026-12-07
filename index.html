@@ -115,7 +115,9 @@ input,select{min-height:46px;font-size:16px;border:1px solid var(--line);border-
 .chip{min-height:40px;padding:0 14px;border-radius:20px;border:1px solid var(--line);background:var(--card);font-size:14px;font-weight:600}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .res{display:grid;border:1px solid var(--line);border-radius:16px;overflow:hidden}
-.res button:first-child{border-top:0}
+.res button:first-child,.res>.it:first-child{border-top:0}
+.cb{display:flex;align-items:center;border-top:1px solid var(--line)}.cb:first-child{border-top:0}
+.cb .it{border-top:0;flex:1;min-width:0}.cb .ib{margin-right:8px;flex:none}
 .res .k{font-size:14px}
 .por{display:grid;gap:12px}
 .por h3{font-size:24px;line-height:1.1}
@@ -191,7 +193,7 @@ const MEDIDAS = [
 
 // ───────── estado ─────────
 const KEY = 'pratofeito-v1';
-const novo = () => ({ perfil: null, diario: {}, meus: [], pesos: [], recentes: [], favoritos: [], gramas: {} });
+const novo = () => ({ perfil: null, diario: {}, meus: [], pesos: [], recentes: [], favoritos: [], gramas: {}, combos: [] });
 let S;
 try { S = Object.assign(novo(), JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) { S = novo(); }
 const salvar = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { toast('Não consegui salvar no aparelho'); } };
@@ -335,6 +337,7 @@ function telaDiario() {
       ${its.map(e => `<button class="it" data-ed="${e.id}"><span class="nm">${esc(e.nome)}</span><span class="q">${esc(e.desc)}</span><span class="k">${fmt(e.kcal)}</span></button>`).join('')}
       ${its.length ? '' : '<p class="empty">Nada registrado.</p>'}
       <div class="acts"><button class="btn p" data-add="${id}">+ Adicionar</button>
+      ${its.length ? `<button class="btn g" data-sv="${id}">Salvar como refeição pronta</button>` : ''}
       ${!its.length && deOntem.length ? `<button class="btn g" data-rep="${id}">Repetir de ${dia === hoje() ? 'ontem' : 'dia anterior'} (${deOntem.length})</button>` : ''}</div></section>`;
   }).join('');
   $('#app').innerHTML = `
@@ -361,6 +364,7 @@ function telaDiario() {
   if ($('#irMeta')) $('#irMeta').onclick = () => irPara('perfil');
   document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => abrirBusca(b.dataset.add));
   document.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => editarEntrada(b.dataset.ed));
+  document.querySelectorAll('[data-sv]').forEach(b => b.onclick = () => telaSalvarCombo(b.dataset.sv));
   document.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => {
     const src = (S.diario[somaDias(dia, -1)] || []).filter(e => e.r === b.dataset.rep);
     (S.diario[dia] ||= []).push(...src.map(e => ({ ...e, id: uid(), t: Date.now() })));
@@ -575,7 +579,7 @@ function telaBusca() {
   folha(nomeRef(F.r) + ' · ' + rotuloDia(dia), `
     <div class="srch"><input id="q" type="search" placeholder="Buscar: arroz, pão francês, banana…" value="${esc(F.q)}" autocomplete="off" enterkeyhint="search">
       <button class="btn" id="scan" aria-label="Ler código de barras"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button></div>
-    <div class="chips" id="flt">${[['rec', 'Recentes'], ['fav', 'Favoritos'], ['meus', 'Meus alimentos']].map(([k, n]) => `<button class="chip" data-f="${k}" aria-pressed="${!F.q && F.filtro === k}">${n}</button>`).join('')}
+    <div class="chips" id="flt">${[['rec', 'Recentes'], ['comb', 'Refeições prontas'], ['fav', 'Favoritos'], ['meus', 'Meus alimentos']].map(([k, n]) => `<button class="chip" data-f="${k}" aria-pressed="${!F.q && F.filtro === k}">${n}</button>`).join('')}
       <button class="chip" id="novo">+ Criar alimento</button></div>
     <button class="btn" id="txt" style="justify-self:start">Escrever a refeição (ex.: 2 ovos e 1 pão com manteiga)</button>
     <div id="lista"></div><div id="online"></div>`);
@@ -591,6 +595,7 @@ function telaBusca() {
 }
 function lista() {
   let refs, vazio;
+  if (!F.q.trim() && F.filtro === 'comb') return listaCombos();
   if (F.q.trim()) { refs = buscar(F.q); vazio = `Nada encontrado para “${esc(F.q)}”. Tente outra palavra ou crie o alimento.`; }
   else if (F.filtro === 'fav') { refs = S.favoritos; vazio = 'Nenhum favorito ainda. Toque na estrela ao adicionar um alimento.'; }
   else if (F.filtro === 'meus') { refs = S.meus.map(m => 'm' + m.id); vazio = 'Você ainda não criou alimentos. Use “Criar alimento” ou leia um código de barras.'; }
@@ -602,6 +607,56 @@ function lista() {
   onlSeq++; // descarta uma busca online ainda em andamento
   $('#online').innerHTML = q.length >= 3 ? `<button class="btn" id="onl" style="width:100%">Buscar “${esc(q)}” em produtos de marca (internet)</button>` : '';
   if ($('#onl')) $('#onl').onclick = () => buscarOnline(q);
+}
+
+// ───────── refeições prontas (combos salvos) ─────────
+// cada combo guarda cópias das entradas do diário (sem id, refeição e hora)
+const somaKcal = its => its.reduce((a, e) => a + e.kcal, 0);
+function listaCombos() {
+  onlSeq++; $('#online').innerHTML = '';
+  const cs = S.combos;
+  $('#lista').innerHTML = cs.length ? `<div class="res">${cs.map((c, i) => `<div class="cb"><button class="it" data-cb="${i}"><span class="nm">${esc(c.nome)}</span><span class="q">${esc(c.itens.map(e => e.nome.split(',')[0]).join(' · '))}</span><span class="k">${fmt(somaKcal(c.itens))} <small>kcal</small></span></button><button class="ib" data-cbx="${i}" aria-label="Apagar ${esc(c.nome)}">🗑</button></div>`).join('')}</div>
+    <p class="note">Um toque adiciona todos os itens. Depois dá para ajustar cada um no Diário.</p>`
+    : `<p class="note">Nenhuma refeição pronta ainda. No Diário, registre uma refeição que você repete (o café de sempre, por exemplo) e toque em “Salvar como refeição pronta”.</p>`;
+  document.querySelectorAll('[data-cb]').forEach(b => b.onclick = () => usarCombo(S.combos[+b.dataset.cb]));
+  document.querySelectorAll('[data-cbx]').forEach(b => b.onclick = () => {
+    const i = +b.dataset.cbx, c = S.combos[i];
+    S.combos.splice(i, 1); salvar(); listaCombos();
+    toast(`“${c.nome}” apagada`, () => { S.combos.splice(i, 0, c); salvar(); if (F && F.filtro === 'comb') listaCombos(); });
+  });
+}
+function usarCombo(c) {
+  const r = F.r, novos = c.itens.map(e => ({ ...e, id: uid(), r, t: Date.now() }));
+  (S.diario[dia] ||= []).push(...novos);
+  S.combos = [c, ...S.combos.filter(x => x !== c)]; // a mais usada sobe
+  salvar(); fecharFolha();
+  const ids = new Set(novos.map(e => e.id));
+  toast(`${c.nome}: ${novos.length} ${novos.length > 1 ? 'itens adicionados' : 'item adicionado'}`, () => {
+    S.diario[dia] = (S.diario[dia] || []).filter(e => !ids.has(e.id)); salvar(); render();
+  });
+}
+function telaSalvarCombo(r) {
+  const its = (S.diario[dia] || []).filter(e => e.r === r);
+  if (!its.length) return;
+  F = { r, filtro: 'comb', q: '' };
+  const sug = 'Meu ' + nomeRef(r).toLowerCase();
+  folha('Salvar refeição pronta', `
+    <label>Nome<input id="cnome" value="${esc(sug)}" maxlength="40" autocomplete="off" enterkeyhint="done"></label>
+    <div class="res">${its.map(e => `<div class="it"><span class="nm">${esc(e.nome)}</span><span class="q">${esc(e.desc)}</span><span class="k">${fmt(e.kcal)}</span></div>`).join('')}</div>
+    <p class="note">Total ${fmt(somaKcal(its))} kcal. Ela aparece em “Refeições prontas” ao tocar em + Adicionar, em qualquer refeição e qualquer dia.</p>
+    <div class="chips"><button class="btn p" id="csv">Salvar</button></div>`);
+  const inp = $('#cnome');
+  inp.select();
+  const ok = () => {
+    const nome = inp.value.trim(); if (!nome) { inp.focus(); return; }
+    const itens = its.map(({ id, r, t, ...resto }) => resto);
+    const ja = S.combos.findIndex(c => norm(c.nome) === norm(nome));
+    if (ja >= 0) S.combos.splice(ja, 1);
+    S.combos.unshift({ id: uid(), nome, itens });
+    salvar(); fecharFolha(); toast(ja >= 0 ? `“${nome}” atualizada` : `“${nome}” salva`);
+  };
+  $('#csv').onclick = ok;
+  inp.onkeydown = e => { if (e.key === 'Enter') ok(); };
 }
 
 // busca por nome no Open Food Facts (produtos vendidos no Brasil)
