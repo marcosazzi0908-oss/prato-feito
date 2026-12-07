@@ -222,7 +222,6 @@ const IDX = TACO.map(t => { const n = norm(t[1]); return { ref: 't' + t[0], n, w
 
 function alimento(ref) {
   if (!ref) return null;
-  if (ref[0] === 'i') return IAMAP.get(ref) || null;
   if (ref[0] === 't') {
     const t = TMAP.get(+ref.slice(1)); if (!t) return null;
     const n = norm(t[1]);
@@ -526,7 +525,6 @@ function telaPerfil() {
         <div class="big"><div><b>${fmt(m.tmb)}</b>metabolismo basal (Mifflin-St Jeor)</div><div><b>${fmt(m.get)}</b>gasto total com atividade</div><div><b>${fmt(m.auto)}</b>meta calculada pelo objetivo</div></div>
         <div class="big"><div><b>${fmt(m.p)} g</b>proteína (${p.obj < 0 ? '1,8' : '1,6'} g/kg)</div><div><b>${fmt(m.c)} g</b>carboidrato (o restante)</div><div><b>${fmt(m.g)} g</b>gordura (25% das kcal)</div></div>
         <p class="note">Estimativas para orientar o registro, não prescrição. A meta mínima calculada é 1.200 kcal; abaixo disso, só com acompanhamento profissional.</p></div>` : ''}
-      ${painelChaveIA()}
       <div class="panel"><h2>Backup</h2>
         <p class="note">Os dados ficam só neste aparelho. Exporte de vez em quando e guarde o arquivo.</p>
         <div class="chips"><button class="btn" id="exp">Exportar backup</button><label class="btn" style="display:grid;place-items:center;color:inherit">Importar backup<input id="imp" type="file" accept=".json,application/json" hidden></label></div></div>
@@ -540,7 +538,6 @@ function telaPerfil() {
     if (!S.pesos.some(x => x.d === hoje())) S.pesos.push({ d: hoje(), kg: np.peso });
     salvar(); render(); toast('Meta salva: ' + fmt(calcMeta(np).kcal) + ' kcal');
   };
-  ligarChaveIA(render);
   $('#exp').onclick = () => {
     const blob = new Blob([JSON.stringify(S)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `prato-feito-${hoje()}.json`;
@@ -580,7 +577,7 @@ function telaBusca() {
       <button class="btn" id="scan" aria-label="Ler código de barras"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button></div>
     <div class="chips" id="flt">${[['rec', 'Recentes'], ['fav', 'Favoritos'], ['meus', 'Meus alimentos']].map(([k, n]) => `<button class="chip" data-f="${k}" aria-pressed="${!F.q && F.filtro === k}">${n}</button>`).join('')}
       <button class="chip" id="novo">+ Criar alimento</button></div>
-    <div class="chips"><button class="btn" id="foto">📷 Foto do prato</button><button class="btn" id="txt">✍️ Escrever a refeição</button></div>
+    <button class="btn" id="txt" style="justify-self:start">Escrever a refeição (ex.: 2 ovos e 1 pão com manteiga)</button>
     <div id="lista"></div><div id="online"></div>`);
   const q = $('#q');
   q.oninput = () => { F.q = q.value; lista(); document.querySelectorAll('[data-f]').forEach(b => b.setAttribute('aria-pressed', !F.q && F.filtro === b.dataset.f)); };
@@ -588,7 +585,6 @@ function telaBusca() {
   $('#novo').onclick = () => telaCriar({ nome: F.q });
   $('#scan').onclick = telaScan;
   $('#txt').onclick = () => telaTexto(F.q);
-  $('#foto').onclick = telaFoto;
   q.onkeydown = e => { if (e.key === 'Enter' && F.q.trim().length >= 3) buscarOnline(F.q.trim()); };
   lista();
   if (!F.q && window.matchMedia('(min-width:700px)').matches) q.focus();
@@ -719,10 +715,8 @@ function registrar(a, q, u, r, ed) {
     kcal: a.kcal * k, p: a.p * k, c: a.c * k, g: a.g * k, t: ed ? ed.t : Date.now() };
   const l = (S.diario[dia] ||= []);
   if (ed) l[l.findIndex(x => x.id === ed.id)] = e; else l.push(e);
-  if (a.ref[0] !== 'i') { // estimativa da foto não vira recente
-    S.recentes = [a.ref, ...S.recentes.filter(x => x !== a.ref)].slice(0, 40);
-    if (u.g === 1) S.gramas[a.ref] = g;
-  }
+  S.recentes = [a.ref, ...S.recentes.filter(x => x !== a.ref)].slice(0, 40);
+  if (u.g === 1) S.gramas[a.ref] = g;
   return e;
 }
 
@@ -772,16 +766,15 @@ function medida(a, it) {
   return { q: r0(qt * gen), ui: 0, aprox: true };
 }
 
-// pre (foto): { linhas já montadas, topo: html acima da lista }
-function telaTexto(inicial = '', pre = null) {
-  let linhas = pre ? pre.linhas : [];
-  folha(pre ? 'Foto do prato' : 'Escrever a refeição', (pre ? pre.topo : `
+function telaTexto(inicial = '') {
+  let linhas = [];
+  folha('Escrever a refeição', `
     <label>O que você comeu no ${esc(nomeRef(F.r).toLowerCase())}?
       <textarea id="tx" rows="3" style="min-height:96px;font-size:16px;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);width:100%;resize:vertical" placeholder="2 ovos mexidos, 1 pão francês com manteiga e 1 copo de leite">${esc(inicial)}</textarea></label>
-    <p class="note">Separe os itens com vírgula, “e” ou “com”. Pode usar números, “meio”, gramas (150 g) e medidas: colher, fatia, concha, copo, xícara.</p>`) + `
+    <p class="note">Separe os itens com vírgula, “e” ou “com”. Pode usar números, “meio”, gramas (150 g) e medidas: colher, fatia, concha, copo, xícara.</p>
     <div id="tl"></div>
-    <div class="chips" id="tact" hidden><button class="btn p" id="tok">Adicionar tudo</button></div>`, pre ? telaFoto : telaBusca);
-  const tx = $('#tx') || { value: '' };
+    <div class="chips" id="tact" hidden><button class="btn p" id="tok">Adicionar tudo</button></div>`, telaBusca);
+  const tx = $('#tx');
   let tmo2 = 0;
   const ler = () => {
     linhas = tx.value.split(/\n|,|;|\+|\s+e\s+|\s+com\s+/i).map(s => s.trim()).filter(Boolean).map(p => {
@@ -806,8 +799,7 @@ function telaTexto(inicial = '', pre = null) {
         <div style="display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:8px"><input data-i="${i}" data-c="q" inputmode="decimal" value="${esc(String(r1(l.q)).replace('.', ','))}" aria-label="Quantidade">
           <select data-i="${i}" data-c="ui" aria-label="Unidade">${uns.map((u, j) => `<option value="${j}"${j === l.ui ? ' selected' : ''}>${esc(j ? `${u.nm} · ${fmt(u.g)} g` : 'gramas (g)')}</option>`).join('')}</select></div>
         <span class="k" style="grid-row:auto;grid-column:2;align-self:center">${fmt(kc)}</span>
-        ${l.aprox ? '<span class="q">medida estimada, confira</span>' : ''}
-        ${l.ia != null ? `<span class="q" style="grid-column:1/-1">Na foto: ${esc(l.texto)} · a IA estimou ~${fmt(l.ia)} kcal</span>` : ''}</div>`;
+        ${l.aprox ? '<span class="q">medida estimada, confira</span>' : ''}</div>`;
     }).join('')}</div><p style="text-align:right;margin:8px 4px 0"><b class="n" style="font-size:20px">Total: ${fmt(tot)} kcal</b></p>` : '';
     $('#tact').hidden = !linhas.some(l => l.ref);
     document.querySelectorAll('#tl [data-c]').forEach(el => el.onchange = () => {
@@ -822,171 +814,21 @@ function telaTexto(inicial = '', pre = null) {
     });
     document.querySelectorAll('#tl [data-x]').forEach(b => b.onclick = () => { linhas.splice(+b.dataset.i, 1); desenhar(); });
   };
+  tx.oninput = () => { clearTimeout(tmo2); tmo2 = setTimeout(ler, 350); };
   $('#tok').onclick = () => {
     const ok = linhas.filter(l => l.ref && l.q > 0);
     let tot = 0;
     for (const l of ok) { const a = alimento(l.ref); const e = registrar(a, l.q, [{ nm: 'gramas', g: 1 }, ...a.porcoes][l.ui], F.r); tot += e.kcal; }
     salvar(); fecharFolha(); toast(`${ok.length} ${ok.length > 1 ? 'itens adicionados' : 'item adicionado'}: ${fmt(tot)} kcal`);
   };
-  if (pre) return desenhar();
-  tx.oninput = () => { clearTimeout(tmo2); tmo2 = setTimeout(ler, 350); };
   if (inicial) ler();
   tx.focus();
-}
-
-// ───────── foto do prato: a IA (Claude) estima alimentos e gramas ─────────
-const CHAVE_IA = 'pf-chave-ia'; // fica só no aparelho, fora do backup
-const IAMAP = new Map(); // 'i…' → estimativa da IA, como alimento (por 100 g)
-let fotoSeq = 0;
-
-const PROMPT_FOTO = `Você é nutricionista e estima porções a partir de fotos de refeições, para um diário de calorias brasileiro.
-Liste cada alimento visível como um item separado (arroz, feijão, carne, salada, molho, bebida). Só trate o prato como um item único quando ele não se separa (lasanha, pizza, sopa, sanduíche, torta).
-Para cada item:
-- nome: nome curto em português, como a pessoa diria ("arroz branco", "feijão carioca", "bife de alcatra grelhado").
-- busca: 1 a 3 palavras, sem acento e sem preposições, para achar o alimento na tabela TACO, da mais importante para a menos (ex.: "arroz cozido", "feijao carioca", "alcatra grelhada", "alface", "pao frances", "ovo frito").
-- gramas: peso estimado da parte comestível que aparece (sem osso, casca ou caroço), já preparada. Use as referências de tamanho da foto (prato raso de ~26 cm, talheres, copo, mão).
-- kcal, proteina, carboidrato, gordura: para essa porção inteira (não por 100 g), em kcal e gramas.
-Inclua óleo, manteiga e molhos quando aparecem ou são típicos do preparo (fritura, farofa, refogado).
-Se a pessoa mandar uma observação, ela vale mais que a foto.
-Se não houver comida na foto, devolva itens vazio e explique em observacao.
-observacao: uma frase curta em português dizendo o que mais pode errar a estimativa (porção escondida, tamanho incerto, preparo).`;
-
-const ESQUEMA_FOTO = {
-  type: 'object', additionalProperties: false, required: ['itens', 'observacao'],
-  properties: {
-    observacao: { type: 'string' },
-    itens: { type: 'array', items: { type: 'object', additionalProperties: false,
-      required: ['nome', 'busca', 'gramas', 'kcal', 'proteina', 'carboidrato', 'gordura'],
-      properties: { nome: { type: 'string' }, busca: { type: 'string' }, gramas: { type: 'number' }, kcal: { type: 'number' },
-        proteina: { type: 'number' }, carboidrato: { type: 'number' }, gordura: { type: 'number' } } } }
-  }
-};
-
-// reduz para no máximo 1280 px no lado maior (menos dados no 4G e menos tokens) e devolve um data URL JPEG
-function reduzirFoto(file) {
-  return new Promise((ok, erro) => {
-    const img = new Image();
-    img.onload = () => {
-      const s = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(img.src);
-      ok(c.toDataURL('image/jpeg', .85));
-    };
-    img.onerror = () => erro(new Error('Não consegui abrir essa imagem.'));
-    img.src = URL.createObjectURL(file);
-  });
-}
-
-// chamada direta à API do Claude (página estática, sem servidor: a chave é do próprio usuário e fica no aparelho)
-async function analisarFoto(dataUrl, dica) {
-  const chave = localStorage.getItem(CHAVE_IA);
-  let r;
-  try {
-    r = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': chave, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({
-        model: 'claude-opus-5-5', max_tokens: 16000,
-        output_config: { effort: 'medium', format: { type: 'json_schema', schema: ESQUEMA_FOTO } },
-        system: PROMPT_FOTO,
-        messages: [{ role: 'user', content: [
-          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: dataUrl.split(',')[1] } },
-          { type: 'text', text: dica ? 'Observação de quem comeu: ' + dica : 'Estime a refeição da foto.' }] }]
-      })
-    });
-  } catch (_) { throw new Error('Sem conexão com a internet.'); }
-  const j = await r.json().catch(() => null);
-  if (!r.ok) {
-    const msg = j?.error?.message || '';
-    if (r.status === 401) throw new Error('A chave da IA não foi aceita. Confira na aba Meta.');
-    if (r.status === 400 && /credit|balance/i.test(msg)) throw new Error('Acabou o crédito da conta da API (console.anthropic.com).');
-    if (r.status === 429) throw new Error('Muitas fotos seguidas. Espere um minuto e tente de novo.');
-    if (r.status >= 500) throw new Error('O serviço da IA está fora do ar agora. Tente daqui a pouco.');
-    throw new Error('Erro da IA (' + r.status + '): ' + msg);
-  }
-  if (j.stop_reason === 'refusal') throw new Error('A IA não quis analisar essa foto.');
-  if (j.stop_reason === 'max_tokens') throw new Error('A resposta da IA veio cortada. Tente de novo.');
-  const t = (j.content || []).find(b => b.type === 'text');
-  try { return JSON.parse(t.text); } catch (_) { throw new Error('Não entendi a resposta da IA. Tente de novo.'); }
-}
-
-// transforma a resposta da IA nas linhas da lista revisável: alimento da TACO quando acha, senão a própria estimativa
-function linhasDaFoto(res) {
-  return (res.itens || []).filter(it => it.gramas > 0).map(it => {
-    const g = r0(it.gramas), k = 100 / it.gramas, ref = 'i' + uid();
-    IAMAP.set(ref, { ref, nome: `${it.nome.charAt(0).toUpperCase() + it.nome.slice(1)} (estimativa da foto)`, sub: 'Estimativa da foto',
-      kcal: it.kcal * k, p: it.proteina * k, c: it.carboidrato * k, g: it.gordura * k, fib: 0, sod: 0, mi: null, porcoes: [] });
-    let ws = norm(it.busca || it.nome).split(/[^a-z0-9]+/).filter(Boolean), cands = [];
-    const n0 = ws.length;
-    while (ws.length && !(cands = buscar(ws.join(' ')).filter(x => x[0] !== 'i').slice(0, 5)).length) ws.pop();
-    if (ws.length < n0 / 2) cands = []; // sobrou pouco da busca: a TACO não tem, fica a estimativa
-    return { texto: it.nome, nome: it.nome, qt: g, un: 'g', sub: '', cands: [...cands, ref], ref: cands[0] || ref, q: g, ui: 0, ia: it.kcal };
-  });
-}
-
-function telaFoto() {
-  pararCamera();
-  if (!localStorage.getItem(CHAVE_IA)) return telaChaveIA(telaFoto, telaBusca);
-  const seq = ++fotoSeq;
-  folha('Foto do prato', `
-    <p class="note">Tire a foto de cima, com o prato inteiro aparecendo. A IA diz o que vê e quanto pesa; você confere antes de adicionar.</p>
-    <label>Algo que a foto não mostra? (opcional)<input id="fdica" placeholder="ex.: arroz integral, frito no azeite, suco sem açúcar" autocomplete="off"></label>
-    <div class="chips"><label class="btn p" style="display:grid;place-items:center">📷 Tirar foto<input id="fcam" type="file" accept="image/*" capture="environment" hidden></label>
-      <label class="btn" style="display:grid;place-items:center;color:inherit">Escolher da galeria<input id="fgal" type="file" accept="image/*" hidden></label></div>
-    <div id="fst"></div>`, telaBusca);
-  const ir = async e => {
-    const f = e.target.files[0]; if (!f) return;
-    const dica = $('#fdica').value.trim();
-    const st = $('#fst');
-    let url;
-    try { url = await reduzirFoto(f); } catch (err) { st.innerHTML = `<p class="note">${esc(err.message)}</p>`; return; }
-    const thumb = `<img src="${url}" alt="Foto da refeição" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px">`;
-    st.innerHTML = thumb + '<p class="note" role="status">Analisando a foto… leva uns 10 a 30 segundos.</p>';
-    document.querySelectorAll('#fcam,#fgal').forEach(i => i.disabled = true);
-    try {
-      const res = await analisarFoto(url, dica);
-      if (seq !== fotoSeq || !F) return; // a folha foi fechada ou trocada enquanto esperava
-      const linhas = linhasDaFoto(res);
-      if (!linhas.length) { st.innerHTML = thumb + `<p class="note">Não reconheci comida nessa foto. ${esc(res.observacao || '')}</p>`; document.querySelectorAll('#fcam,#fgal').forEach(i => i.disabled = false); return; }
-      const totIA = linhas.reduce((s, l) => s + l.ia, 0);
-      telaTexto('', { linhas, topo: thumb + `
-        <p class="note" style="margin:0">A IA estimou <b>~${fmt(totIA)} kcal</b> no prato. Abaixo, cada item já ligado à TACO quando achei; troque o alimento ou as gramas se algo não bater. ${esc(res.observacao || '')}</p>` });
-    } catch (err) {
-      if (seq !== fotoSeq || !F) return;
-      st.innerHTML = thumb + `<p class="note">${esc(err.message)}</p>`;
-      document.querySelectorAll('#fcam,#fgal').forEach(i => { i.disabled = false; i.value = ''; });
-    }
-  };
-  $('#fcam').onchange = ir; $('#fgal').onchange = ir;
-}
-
-function painelChaveIA() {
-  const k = localStorage.getItem(CHAVE_IA);
-  return `<div class="panel"><h2>Foto do prato (IA)</h2>
-    <p class="note">A foto vai para a IA Claude, da Anthropic, que estima os alimentos e as gramas. Precisa de uma chave da API, que é separada da assinatura do Claude: crie a conta em <a href="https://console.anthropic.com" target="_blank" rel="noopener">console.anthropic.com</a>, coloque crédito (mínimo de US$ 5) e gere a chave em “API Keys”. Cada foto custa uns R$ 0,20. A chave fica só neste aparelho e não vai no backup.</p>
-    ${k ? `<p style="margin:0">Chave salva: <b>…${esc(k.slice(-4))}</b></p>` : ''}
-    <label>${k ? 'Trocar a chave' : 'Chave da API'}<input id="kia" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
-    <div class="chips"><button class="btn p" id="kok">Salvar chave</button>${k ? '<button class="btn" id="kdel">Remover</button>' : ''}</div></div>`;
-}
-function ligarChaveIA(depois) {
-  $('#kok').onclick = () => {
-    const v = $('#kia').value.trim();
-    if (!/^sk-ant-[\w-]{20,}$/.test(v)) return toast('Essa chave não parece uma chave da Anthropic (começa com sk-ant-)');
-    localStorage.setItem(CHAVE_IA, v); toast('Chave salva neste aparelho'); depois();
-  };
-  if ($('#kdel')) $('#kdel').onclick = () => { localStorage.removeItem(CHAVE_IA); toast('Chave removida'); depois(); };
-}
-function telaChaveIA(depois, voltar) {
-  folha('Foto do prato', painelChaveIA(), voltar);
-  ligarChaveIA(depois);
 }
 
 function editarEntrada(id) {
   const e = (S.diario[dia] || []).find(x => x.id === id); if (!e) return;
   F = { r: e.r, filtro: 'rec', q: '' };
-  if (!alimento(e.ref)) return toast(e.ref[0] === 'i' ? 'Estimativa da foto: para mudar, exclua e registre de novo' : 'Esse alimento foi removido; exclua e registre de novo');
+  if (!alimento(e.ref)) return toast('Esse alimento foi removido; exclua e registre de novo');
   telaPorcao(e.ref, e);
 }
 
