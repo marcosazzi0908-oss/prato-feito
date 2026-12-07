@@ -528,21 +528,37 @@ async function buscarOnline(q) {
   box.innerHTML = '<p class="note">Procurando no Open Food Facts…</p>';
   try {
     // search-a-licious (o search.pl antigo passou a exigir conta). "~1" tolera um erro por palavra, inclusive acento.
-    const termos = q.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean).map(w => w.length >= 4 ? w + '~1' : w).join(' ');
-    const url = 'https://search.openfoodfacts.org/search?langs=pt&page_size=30'
-      + '&fields=code,product_name,product_name_pt,brands,nutriments,serving_quantity,quantity&q=' + encodeURIComponent(termos);
-    const r = await fetch(url);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const d = await r.json();
-    if (seq !== onlSeq || !$('#online')) return;
-    const ps = (d.hits || []).filter(p => (p.product_name_pt || p.product_name))
-      .sort((a, b) => (kcalOFF(b.nutriments || {}) != null) - (kcalOFF(a.nutriments || {}) != null)); // com tabela primeiro
-    if (!ps.length) { box.innerHTML = `<p class="note">Nenhum produto de marca encontrado para “${esc(q)}”. Tente outra palavra ou leia o código de barras.</p>`; return; }
-    box.innerHTML = `<h3 style="font-size:18px;margin:4px 0 8px">Produtos de marca · Open Food Facts</h3><div class="res">${ps.map((p, i) => {
+    // Todas as palavras precisam bater; se nada vier, tenta sem o filtro de idioma e depois com menos palavras.
+    const palavras = q.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+    const consulta = async (ws, pt) => {
+      const termos = ws.map(w => w.length >= 4 ? w + '~1' : w).join(' ');
+      const r = await fetch('https://search.openfoodfacts.org/search?page_size=30' + (pt ? '&langs=pt' : '')
+        + '&fields=code,product_name,product_name_pt,brands,nutriments,serving_quantity,quantity&q=' + encodeURIComponent(termos));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return ((await r.json()).hits || []).filter(p => (p.product_name_pt || p.product_name));
+    };
+    let ps = [], usadas = palavras;
+    const minimo = Math.max(1, Math.ceil(palavras.length / 2));
+    for (let n = palavras.length; n >= minimo && !ps.length; n--) {
+      // com menos palavras, tira primeiro as que mais costumam atrapalhar: as do fim ("lacfree", "zero", "400g")
+      usadas = palavras.slice(0, n);
+      ps = await consulta(usadas, true);
+      if (!ps.length) ps = await consulta(usadas, false);
+      if (seq !== onlSeq || !$('#online')) return;
+      if (!ps.length && n > minimo) box.innerHTML = `<p class="note">Procurando com menos palavras: “${esc(palavras.slice(0, n - 1).join(' '))}”…</p>`;
+    }
+    ps.sort((a, b) => (kcalOFF(b.nutriments || {}) != null) - (kcalOFF(a.nutriments || {}) != null)); // com tabela primeiro
+    const cadastrar = `<button class="btn" id="rotulo" style="width:100%">Não achou? Cadastrar pelo rótulo</button>
+      <p class="note">Dica: leia o código de barras antes. Assim o produto fica salvo com o código e o leitor acha da próxima vez.</p>`;
+    const ligar = () => { $('#rotulo').onclick = () => telaCriar({ nome: q, aviso: 'Copie os valores da tabela nutricional da embalagem. O produto fica salvo em Meus alimentos.' }); };
+    if (!ps.length) { box.innerHTML = `<p class="note">Nenhum produto de marca encontrado para “${esc(q)}” no Open Food Facts.</p>${cadastrar}`; ligar(); return; }
+    const parcial = usadas.length < palavras.length ? `<p class="note">Nada com todas as palavras. Mostrando resultados para “${esc(usadas.join(' '))}”.</p>` : '';
+    box.innerHTML = `<h3 style="font-size:18px;margin:4px 0 8px">Produtos de marca · Open Food Facts</h3>${parcial}<div class="res">${ps.map((p, i) => {
       const k = kcalOFF(p.nutriments || {});
       return `<button class="it" data-off="${i}"><span class="nm">${esc(p.product_name_pt || p.product_name)}</span><span class="q">${esc([marcaOFF(p.brands), p.quantity].filter(Boolean).join(' · '))}</span><span class="k">${k != null ? fmt(k) + ' <small>kcal/100 g</small>' : '<small>sem tabela</small>'}</span></button>`;
-    }).join('')}</div><p class="note">Dados preenchidos por voluntários: confira com o rótulo. Ao escolher, o produto vai para “Meus alimentos”.</p>`;
+    }).join('')}</div><p class="note">Dados preenchidos por voluntários: confira com o rótulo. Ao escolher, o produto vai para “Meus alimentos”.</p>${cadastrar}`;
     box.querySelectorAll('[data-off]').forEach(b => b.onclick = () => usarOFF(ps[+b.dataset.off]));
+    ligar();
   } catch (err) { console.error('busca online', err); if (seq === onlSeq && $('#online')) box.innerHTML = '<p class="note">Sem internet ou o Open Food Facts não respondeu. Tente de novo em instantes.</p>'; }
 }
 // a API de produto devolve "Nestlé, Molico"; a de busca devolve ["xx:nestle"]
