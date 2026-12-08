@@ -104,6 +104,19 @@ input,select{min-height:46px;font-size:16px;border:1px solid var(--line);border-
 .lst div{display:flex;justify-content:space-between;align-items:center;gap:8px;border-top:1px solid var(--line);padding:6px 0}
 .note{font-size:13px;color:var(--mute)}
 .note a{color:var(--ab2)}
+.sg{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.panel h2+.sg{border-top:0}
+.sg>div:first-child{flex:1;min-width:0;display:grid;gap:2px}
+.sg small{font-size:13px;color:var(--mute)}
+.sg .cv{color:var(--fo);font-weight:600}
+.sga{display:flex;gap:4px;align-items:center;flex:none}
+.mh b.up{color:var(--fo)}.mh b.dn{color:var(--fr)}
+.wk{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;height:64px;align-items:end}
+.wk span{display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:2px;text-align:center}
+.wk i{display:block;border-radius:5px 5px 2px 2px;background:var(--soft);flex:none}
+.wk i.ok{background:var(--fo)}.wk i.mid{background:var(--mi)}.wk i.lo{background:var(--fr)}
+.wk small{font-size:11px;color:var(--mute)}
+.dica b{font-weight:700}
 .rmac{display:flex;flex-wrap:wrap;gap:4px 14px;padding:0 14px 8px;font-size:13px;color:var(--mute)}
 .rmac b{color:var(--ink);font-weight:600}
 .ref .it[data-ed]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
@@ -364,6 +377,7 @@ function telaDiario() {
           </div></div>
         <div class="mac">${mac.map(([n, v, a]) => `<div class="row"><span>${n}</span><div class="bar"><i style="width:${a ? Math.min(100, v / a * 100) : 0}%"></i></div><span>${fmt(v)}${a ? ' / ' + fmt(a) : ''} g</span></div>`).join('')}</div>
         ${m ? '' : '<div class="meta0">Defina peso, altura e objetivo para o app calcular sua meta diária.<br><button class="btn p" id="irMeta">Definir minha meta</button></div>'}
+        ${dia === hoje() ? dicaSemana() : ''}
       </div>
       <div class="refs">${refs}${(S.diario[dia] || []).length ? '<p class="note">Para trocar um alimento de refeição, segure e arraste até a outra.</p>' : ''}</div>
     </div>`;
@@ -371,6 +385,7 @@ function telaDiario() {
   $('#next').onclick = () => { dia = somaDias(dia, 1); render(); };
   $('#hj').onclick = () => { dia = hoje(); render(); };
   if ($('#irMeta')) $('#irMeta').onclick = () => irPara('perfil');
+  if ($('#irSug')) $('#irSug').onclick = () => { sessionStorage.setItem('pf-mic', 'sug'); irPara('nutri'); };
   document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => abrirBusca(b.dataset.add));
   document.querySelectorAll('[data-ed]').forEach(b => {
     b.onclick = () => { if (Date.now() - soltouEm > 400) editarEntrada(b.dataset.ed); };
@@ -550,6 +565,7 @@ function microsDia(k) {
 
 function telaNutri() {
   const per = sessionStorage.getItem('pf-mic') || 'dia';
+  if (per === 'sug') return telaSug();
   const ref = referencias(S.perfil);
   const ks = per === 'dia' ? [dia] : Array.from({ length: +per }, (_, i) => somaDias(hoje(), i - +per + 1)).filter(k => (S.diario[k] || []).length);
   const ds = ks.map(microsDia), n = Math.max(1, ds.length);
@@ -572,7 +588,7 @@ function telaNutri() {
   const bloco = (de, ate) => MIC.slice(de, ate).map(([k, nm, un], j) => { const i = de + j; return linha(nm, vals[i], ref[k], un, fonteDe(d => d.fontes[i])); }).join('');
   $('#app').innerHTML = `<div class="top"><h1>Vitaminas e minerais<small>${per === 'dia' ? esc(rotuloDia(dia)) + ' · ' + esc(deChave(dia).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' })) : `média de ${ds.length} ${ds.length === 1 ? 'dia' : 'dias'} com registro nos últimos ${per}`}</small></h1></div>
     <div class="sec">
-      <div class="chips">${[['dia', 'Dia do diário'], ['7', 'Média 7 dias'], ['30', 'Média 30 dias']].map(([k, nm]) => `<button class="chip" data-mic="${k}" aria-pressed="${per === k}">${nm}</button>`).join('')}</div>
+      <div class="chips">${[['dia', 'Dia do diário'], ['7', 'Média 7 dias'], ['30', 'Média 30 dias'], ['sug', '💡 Sugestões']].map(([k, nm]) => `<button class="chip" data-mic="${k}" aria-pressed="${per === k}">${nm}</button>`).join('')}</div>
       ${vazio ? `<p class="note">Nada registrado ${per === 'dia' ? 'neste dia' : 'nesse período'}. Os nutrientes aparecem conforme você registra as refeições.</p>` : `
       <div class="big"><div><b>${atingiu} de ${MIC.length}</b>atingiram a recomendação</div>
         <div><b style="white-space:normal;font-size:clamp(16px,4.4vw,22px);line-height:1.15">${esc(baixos[0][0])}</b>o mais baixo (${fmt(baixos[0][1])}%)</div>
@@ -587,6 +603,196 @@ function telaNutri() {
       <p class="note">Recomendações diárias das DRIs (Academias Nacionais dos EUA) para adultos${S.perfil ? `, ajustadas para ${S.perfil.sexo === 'f' ? 'mulher' : 'homem'} de ${S.perfil.idade} anos` : '; defina sexo e idade na aba Meta para ajustar'}. Sódio: limite da OMS. A TACO não mede vitamina D, B12, folato e vitamina E, por isso eles não aparecem. Quantidades “traço” contam como zero.</p>
     </div>`;
   document.querySelectorAll('[data-mic]').forEach(b => b.onclick = () => { sessionStorage.setItem('pf-mic', b.dataset.mic); render(); });
+}
+
+// ───────── sugestões pelos déficits ─────────
+// alimentos comuns com porção caseira: [id TACO, gramas, porção, nome curto]
+const SUG_ALIM = [
+  [561, 140, '1 concha cheia', 'Feijão carioca'], [567, 140, '1 concha cheia', 'Feijão preto'], [577, 140, '1 concha', 'Lentilha'],
+  [575, 40, '¼ xícara crua (≈ 1 xícara cozida)', 'Grão-de-bico'], [116, 40, '2 colheres de servir', 'Couve refogada'],
+  [120, 60, '3 colheres de sopa', 'Espinafre refogado'], [100, 90, '1 xícara', 'Brócolis cozido'], [110, 60, '1 pequena', 'Cenoura crua'],
+  [64, 100, '3 pedaços', 'Abóbora cabotiá'], [88, 150, '1 média', 'Batata-doce'], [97, 80, '3 fatias', 'Beterraba cozida'],
+  [214, 180, '1 unidade', 'Laranja'], [169, 60, '6 unidades', 'Acerola'], [200, 170, '1 unidade', 'Goiaba vermelha'],
+  [226, 150, '½ unidade', 'Mamão papaia'], [207, 75, '1 unidade', 'Kiwi'], [239, 150, '10 unidades', 'Morango'],
+  [231, 150, '1 xícara', 'Manga'], [182, 80, '1 unidade', 'Banana prata'], [163, 100, '½ xícara', 'Abacate'],
+  [589, 15, '3 unidades', 'Castanha-do-pará'], [588, 20, '1 punhado', 'Castanha de caju'], [558, 30, '1 punhado', 'Amendoim torrado'],
+  [594, 10, '1 colher de sopa', 'Linhaça'], [7, 30, '3 colheres de sopa', 'Aveia em flocos'], [593, 10, '1 colher de sopa', 'Gergelim'],
+  [448, 170, '1 pote', 'Iogurte natural'], [461, 30, '1 fatia', 'Queijo minas frescal'], [463, 30, '2 fatias', 'Muçarela'],
+  [319, 60, '½ lata', 'Sardinha em lata'], [356, 100, '1 bife', 'Fígado bovino'], [488, 50, '1 unidade', 'Ovo cozido'],
+  [410, 120, '1 filé', 'Peito de frango'], [377, 100, '1 bife', 'Patinho grelhado'], [277, 60, '½ lata', 'Atum em lata'],
+  [317, 120, '1 posta', 'Salmão grelhado'], [52, 50, '2 fatias', 'Pão integral'], [1, 120, '4 colheres de sopa', 'Arroz integral'],
+  [145, 60, '½ unidade', 'Pimentão vermelho'], [152, 30, '1 prato de sobremesa', 'Rúcula'], [75, 30, '1 prato de sobremesa', 'Agrião'],
+  [157, 100, '1 unidade', 'Tomate'], [118, 100, '1 xícara', 'Couve-flor cozida'], [584, 100, '1 fatia grossa', 'Tofu'],
+  [458, 200, '1 copo', 'Leite'], [251, 150, '1 unidade', 'Tangerina'], [498, 25, '2 quadradinhos', 'Chocolate meio amargo'],
+  [371, 100, '1 pedaço', 'Músculo cozido'], [129, 100, '2 pedaços', 'Mandioca cozida']];
+// receitas simples: itens [id TACO, gramas]
+const SUG_REC = [
+  { nome: 'Feijão com couve refogada', r: 'almoco', itens: [[561, 140], [116, 40]], modo: 'Couve fatiada fininha, refogada no alho por 2 minutos.' },
+  { nome: 'Vitamina de banana com aveia', r: 'cafe', itens: [[458, 200], [182, 80], [7, 20]], modo: 'Bata tudo no liquidificador.' },
+  { nome: 'Iogurte com mamão e linhaça', r: 'lanche', itens: [[448, 170], [226, 100], [594, 10]], modo: 'Mamão em cubos e linhaça por cima.' },
+  { nome: 'Salada de grão-de-bico', r: 'almoco', itens: [[575, 40], [157, 80], [145, 40]], modo: 'Grão-de-bico cozido, tomate e pimentão picados, limão e azeite.' },
+  { nome: 'Omelete com espinafre', r: 'jantar', itens: [[489, 100], [120, 40]], modo: '2 ovos batidos com espinafre picado, na frigideira tampada.' },
+  { nome: 'Sardinha com batata-doce e brócolis', r: 'jantar', itens: [[319, 60], [88, 120], [100, 80]], modo: 'Batata-doce e brócolis cozidos no vapor; sardinha da lata por cima.' },
+  { nome: 'Fígado acebolado com arroz integral', r: 'almoco', itens: [[356, 100], [1, 120]], modo: 'Bife de fígado grelhado com cebola, 1 vez por semana basta.' },
+  { nome: 'Lentilha com cenoura', r: 'jantar', itens: [[577, 140], [110, 40]], modo: 'Cenoura ralada refogada junto com a lentilha cozida.' },
+  { nome: 'Salada de folhas com castanha', r: 'almoco', itens: [[75, 30], [152, 30], [157, 60], [589, 10]], modo: 'Agrião, rúcula e tomate; castanha-do-pará picada por cima.' },
+  { nome: 'Salada de frutas com aveia', r: 'lanche', itens: [[214, 90], [239, 75], [182, 40], [7, 15]], modo: 'Frutas picadas e aveia em flocos por cima.' },
+  { nome: 'Salmão com abóbora', r: 'jantar', itens: [[317, 120], [64, 120]], modo: 'Salmão grelhado e abóbora cozida com sal e alecrim.' },
+  { nome: 'Pão integral com queijo minas e tomate', r: 'cafe', itens: [[52, 50], [461, 30], [157, 40]], modo: 'Sanduíche aberto, com orégano.' },
+  { nome: 'Frango com brócolis e arroz integral', r: 'almoco', itens: [[410, 120], [100, 90], [1, 120]], modo: 'Prato simples de marmita.' }];
+
+// nutrientes avaliados: fibra, proteína (se houver meta) e os 14 micros
+function alvosSug() {
+  const ref = referencias(S.perfil), m = calcMeta(S.perfil);
+  const l = [{ k: 'fib', nm: 'Fibra', un: 'g', alvo: ref.fib }];
+  if (m) l.push({ k: 'p', nm: 'Proteína', un: 'g', alvo: m.p });
+  MIC.forEach(([k, nm, un], i) => l.push({ k, nm, un, alvo: ref[k], i }));
+  return l;
+}
+// quanto de cada nutriente avaliado há em g gramas do alimento
+function nutrSug(a, g) {
+  const f = g / 100, o = { fib: (a.fib || 0) * f, p: (a.p || 0) * f, kcal: (a.kcal || 0) * f };
+  MIC.forEach(([k], i) => o[k] = (a.mi?.[i] || 0) * f);
+  return o;
+}
+// média diária de cada nutriente nos dias com registro entre (fim - n + 1) e fim
+function mediaPeriodo(fim, n) {
+  const ks = Array.from({ length: n }, (_, i) => somaDias(fim, -i)).filter(k => (S.diario[k] || []).length);
+  const soma = {};
+  for (const k of ks) {
+    const d = microsDia(k);
+    soma.fib = (soma.fib || 0) + d.fib;
+    soma.p = (soma.p || 0) + (S.diario[k] || []).reduce((a, e) => a + (e.p || 0), 0);
+    MIC.forEach(([c], i) => soma[c] = (soma[c] || 0) + d.tot[i]);
+  }
+  const m = {}; for (const c in soma) m[c] = soma[c] / ks.length;
+  return { dias: ks.length, m };
+}
+// déficits (abaixo de 80% da recomendação), do mais grave ao mais leve
+function deficits(n) {
+  const { dias, m } = mediaPeriodo(hoje(), n);
+  if (!dias) return { dias, lista: [] };
+  const lista = alvosSug().map(t => ({ ...t, val: m[t.k] || 0, pc: (m[t.k] || 0) / t.alvo }))
+    .filter(t => t.pc < .8).sort((a, b) => a.pc - b.pc);
+  return { dias, lista };
+}
+const semente = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
+// pontua um conjunto de nutrientes contra os déficits: quanto da falta ele cobre, pesado pela gravidade
+function pontuar(nu, defs, chave) {
+  let sc = 0; const cobre = [];
+  for (const d of defs.slice(0, 6)) {
+    const falta = d.alvo - d.val, tem = nu[d.k] || 0;
+    if (tem <= 0) continue;
+    const c = Math.min(tem, falta) / d.alvo;
+    sc += c * (1 - d.pc);
+    if (tem / d.alvo >= .1) cobre.push([d.nm, tem / d.alvo]);
+  }
+  sc *= 1 - Math.min(.45, nu.kcal / 900);               // prefere porções leves
+  sc *= .88 + .24 * semente(hoje() + chave);             // varia um pouco a cada dia
+  return { sc, cobre: cobre.sort((a, b) => b[1] - a[1]) };
+}
+// escolha gulosa: depois de cada sugestão, considera a falta já coberta por ela,
+// para que as seguintes mirem nos outros nutrientes em vez de repetir o mesmo
+function escolher(cands, defs, n) {
+  let ds = defs.map(d => ({ ...d }));
+  const out = [], resto = [...cands];
+  while (out.length < n && resto.length && ds.length) {
+    resto.forEach(c => c.sc = pontuar(c.nu, ds, c.id).sc);
+    resto.sort((x, y) => y.sc - x.sc);
+    const b = resto.shift(); if (b.sc <= .002) break;
+    out.push(b);
+    ds = ds.map(d => { const val = d.val + (b.nu[d.k] || 0); return { ...d, val, pc: val / d.alvo }; }).filter(d => d.pc < .8);
+  }
+  out.forEach(c => c.cobre = pontuar(c.nu, defs, c.id).cobre);
+  return out.filter(c => c.cobre.length);
+}
+function sugestoes(defs) {
+  const oc = new Set(S.sugOcultos || []);
+  const al = SUG_ALIM.map(([id, g, por, nome]) => {
+    const a = alimento('t' + id); if (!a || oc.has('a' + id)) return null;
+    const nu = nutrSug(a, g);
+    return { tipo: 'a', id: 'a' + id, a, g, por, nome, nu, kcal: nu.kcal };
+  }).filter(Boolean);
+  const rc = SUG_REC.map((rec, j) => {
+    if (oc.has('r' + j)) return null;
+    const its = rec.itens.map(([id, g]) => [alimento('t' + id), g]).filter(([a]) => a);
+    const nu = {}; its.forEach(([a, g]) => { const x = nutrSug(a, g); for (const k in x) nu[k] = (nu[k] || 0) + x[k]; });
+    return { tipo: 'r', id: 'r' + j, rec, its, nome: rec.nome, nu, kcal: nu.kcal };
+  }).filter(Boolean);
+  return { al: escolher(al, defs, 6), rc: escolher(rc, defs, 3) };
+}
+const refAgora = () => { const h = new Date().getHours(); return h < 10 ? 'cafe' : h < 15 ? 'almoco' : h < 19 ? 'lanche' : 'jantar'; };
+function usarSug(s) {
+  const r = refAgora(), antes = dia; dia = hoje();
+  const ids = [];
+  if (s.tipo === 'a') ids.push(registrar(s.a, 1, { nm: s.por, g: s.g }, r).id);
+  else s.its.forEach(([a, g]) => ids.push(registrar(a, g, { nm: 'g', g: 1 }, r).id));
+  (S.sugUsadas ||= []).push({ d: hoje(), id: s.id });
+  S.sugUsadas = S.sugUsadas.filter(u => u.d >= somaDias(hoje(), -60));
+  salvar(); dia = antes; render();
+  const nm = s.nome;
+  toast(`${nm} → ${nomeRef(r)} de hoje`, () => {
+    const set = new Set(ids); S.diario[hoje()] = (S.diario[hoje()] || []).filter(e => !set.has(e.id));
+    S.sugUsadas.pop(); salvar(); render();
+  });
+}
+// % da recomendação por semana, das 4 últimas semanas (a mais antiga primeiro)
+function semanas(k) {
+  return [3, 2, 1, 0].map(w => { const { dias, m } = mediaPeriodo(somaDias(hoje(), -7 * w), 7); return dias ? m[k] : null; });
+}
+function telaSug() {
+  const per = +(sessionStorage.getItem('pf-sugp') || 7);
+  const { dias, lista } = deficits(per);
+  const { al, rc } = dias ? sugestoes(lista) : { al: [], rc: [] };
+  const usadas = (S.sugUsadas || []).filter(u => u.d > somaDias(hoje(), -per)).length;
+  const ocultos = (S.sugOcultos || []).length;
+  const pc = x => fmt(x * 100) + '%';
+  const cobreTxt = c => c.slice(0, 3).map(([nm, f]) => `${nm.replace(/ \(.+\)/, '')} ${f >= 1 ? '100%+' : pc(f)}`).join(' · ');
+  const evol = lista.slice(0, 4).map(d => {
+    const ws = semanas(d.k), vs = ws.map(v => v == null ? null : v / d.alvo);
+    const ult = vs.filter(v => v != null), tend = ult.length >= 2 ? ult[ult.length - 1] - ult[ult.length - 2] : 0;
+    return `<div class="mrow"><div class="mh"><span>${esc(d.nm)}<small>${pc(d.pc)} da recomendação (${(d.val < 10 ? fmt1 : fmt)(d.val)} de ${fmt(d.alvo)} ${d.un}/dia)</small></span>
+      <b class="${tend > .05 ? 'up' : tend < -.05 ? 'dn' : ''}">${ult.length >= 2 ? (tend > .05 ? '▲ melhorando' : tend < -.05 ? '▼ caindo' : '■ estável') : ''}</b></div>
+      <div class="wk">${vs.map((v, i) => `<span title="${['há 3 semanas', 'há 2 semanas', 'semana passada', 'esta semana'][i]}"><i class="${v == null ? '' : v >= 1 ? 'ok' : v >= .5 ? 'mid' : 'lo'}" style="height:${v == null ? 0 : Math.max(5, Math.min(100, v * 100) * .72)}%"></i><small>${v == null ? '–' : pc(v)}</small></span>`).join('')}</div></div>`;
+  }).join('');
+  const card = s => s.tipo === 'a'
+    ? `<div class="sg"><div><b>${esc(s.nome)}</b><small>${esc(s.por)} · ${fmt(s.kcal)} kcal</small><small class="cv">ajuda com ${cobreTxt(s.cobre)}</small></div>
+        <div class="sga"><button class="btn p" data-us="${s.id}">+ Hoje</button><button class="ib" data-oc="${s.id}" aria-label="Não sugerir mais">✕</button></div></div>`
+    : `<div class="sg"><div><b>${esc(s.rec.nome)}</b><small>${esc(s.its.map(([a, g]) => `${(SUG_ALIM.find(x => 't' + x[0] === a.ref) || [, , , a.nome.split(',')[0]])[3]} ${fmt(g)} g`).join(' + '))} · ${fmt(s.kcal)} kcal</small><small>${esc(s.rec.modo)}</small><small class="cv">ajuda com ${cobreTxt(s.cobre)}</small></div>
+        <div class="sga"><button class="btn p" data-us="${s.id}">+ Hoje</button><button class="ib" data-oc="${s.id}" aria-label="Não sugerir mais">✕</button></div></div>`;
+  $('#app').innerHTML = `<div class="top"><h1>Sugestões<small>pelo que faltou nos últimos ${per} dias (${dias} com registro)</small></h1></div>
+    <div class="sec">
+      <div class="chips">${[['dia', 'Dia do diário'], ['7', 'Média 7 dias'], ['30', 'Média 30 dias'], ['sug', '💡 Sugestões']].map(([k, nm]) => `<button class="chip" data-mic="${k}" aria-pressed="${k === 'sug'}">${nm}</button>`).join('')}</div>
+      <div class="chips">${[[7, 'Avaliar a semana'], [30, 'Avaliar o mês']].map(([k, nm]) => `<button class="chip" data-sp="${k}" aria-pressed="${per === k}">${nm}</button>`).join('')}</div>
+      ${!dias ? '<p class="note">Registre suas refeições por alguns dias. As sugestões aparecem quando o app tiver o que avaliar.</p>'
+      : !lista.length ? `<div class="panel"><h2>Nada faltando 🎉</h2><p class="note">Nos últimos ${per} dias, a média de todos os nutrientes medidos passou de 80% da recomendação.</p></div>`
+      : `${dias < 3 ? '<p class="note">⚠️ Só ' + dias + ' ' + (dias > 1 ? 'dias' : 'dia') + ' com registro: a avaliação ainda é preliminar e fica mais certeira com a semana inteira.</p>' : ''}
+      <div class="big"><div><b>${lista.length}</b>${lista.length > 1 ? 'nutrientes' : 'nutriente'} abaixo de 80%</div>
+        <div><b style="white-space:normal;font-size:clamp(16px,4.4vw,22px);line-height:1.15">${esc(lista[0].nm)}</b>o que mais falta (${pc(lista[0].pc)})</div>
+        <div><b>${usadas}</b>${usadas === 1 ? 'sugestão seguida' : 'sugestões seguidas'} no período</div></div>
+      <div class="panel"><h2>Alimentos para incluir</h2>${al.map(card).join('') || '<p class="note">Nenhum alimento da lista cobre esses nutrientes (ou você ocultou todos).</p>'}</div>
+      ${rc.length ? `<div class="panel"><h2>Receitas simples</h2>${rc.map(card).join('')}</div>` : ''}
+      <div class="panel"><h2>Como está evoluindo</h2><p class="note">Cada barra é a média de uma semana (% da recomendação), da mais antiga até esta semana, à direita. As sugestões mudam conforme você registra.</p>${evol}</div>`}
+      ${ocultos ? `<p class="note">${ocultos} ${ocultos > 1 ? 'sugestões ocultas' : 'sugestão oculta'}. <a href="#" id="reoc">Mostrar de novo</a></p>` : ''}
+      <p class="note">“+ Hoje” registra a porção na refeição do horário atual; dá para ajustar no Diário. Sugestões para orientar, não prescrição: com doença, gestação ou dieta especial, converse com nutricionista. A TACO não mede vitamina D, B12, folato e vitamina E.</p>
+    </div>`;
+  document.querySelectorAll('[data-mic]').forEach(b => b.onclick = () => { sessionStorage.setItem('pf-mic', b.dataset.mic); render(); });
+  document.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => { sessionStorage.setItem('pf-sugp', b.dataset.sp); render(); });
+  const todas = [...al, ...rc];
+  document.querySelectorAll('[data-us]').forEach(b => b.onclick = () => usarSug(todas.find(s => s.id === b.dataset.us)));
+  document.querySelectorAll('[data-oc]').forEach(b => b.onclick = () => {
+    const id = b.dataset.oc; (S.sugOcultos ||= []).push(id); salvar(); render();
+    toast('Não vou mais sugerir isso', () => { S.sugOcultos = S.sugOcultos.filter(x => x !== id); salvar(); render(); });
+  });
+  if ($('#reoc')) $('#reoc').onclick = e => { e.preventDefault(); S.sugOcultos = []; salvar(); render(); };
+}
+// dica curta para o Diário: o que mais falta na semana e o melhor alimento para isso
+function dicaSemana() {
+  const { dias, lista } = deficits(7);
+  if (dias < 3 || !lista.length) return '';
+  const { al } = sugestoes(lista);
+  const s = al[0]; if (!s) return '';
+  return `<div class="meta0 dica">💡 Nesta semana falta mais <b>${esc(lista[0].nm)}</b> (${fmt(lista[0].pc * 100)}% da recomendação). Que tal <b>${esc(s.nome.toLowerCase())}</b> (${esc(s.por)})?<br><button class="btn p" id="irSug">Ver sugestões</button></div>`;
 }
 
 function telaPerfil() {
