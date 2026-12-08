@@ -63,6 +63,7 @@ button{cursor:pointer}
 .it:hover{background:var(--soft)}
 .it .nm{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .it .q{grid-column:1;font-size:13px;color:var(--mute)}
+.it .q .hab{font-weight:600;color:var(--ab2)}
 .it .k{grid-row:1/3;grid-column:2;align-self:center;font:700 16px Archivo,sans-serif;white-space:nowrap}
 .acts{display:flex;flex-wrap:wrap;gap:8px;padding:10px 14px 14px}
 .btn{min-height:44px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600}
@@ -284,7 +285,18 @@ function singular(t) {
   return v;
 }
 
+// quantos dias, nos últimos 60, cada alimento apareceu nesta refeição (o "costuma comer")
+function habito(r) {
+  const H = {}, desde = somaDias(hoje(), -60);
+  for (const [k, es] of Object.entries(S.diario)) {
+    if (k < desde) continue;
+    new Set(es.filter(e => e.r === r).map(e => e.ref)).forEach(x => H[x] = (H[x] || 0) + 1);
+  }
+  return H;
+}
+
 function buscar(q) {
+  const hab = F && F.r ? habito(F.r) : {};
   const PARAR = new Set(['de', 'do', 'da', 'dos', 'das', 'com', 'e', 'o', 'a']);
   const toks = norm(q).split(/[^a-z0-9]+/).filter(t => t && !PARAR.has(t)).map(singular);
   if (!toks.length) return [];
@@ -301,6 +313,7 @@ function buscar(q) {
     if (!ok) continue;
     if (it.w[0] && toks[0].some(t => it.w[0].startsWith(t))) sc += 3;
     if (S.recentes.includes(it.ref)) sc += 1.5;
+    if (hab[it.ref]) sc += Math.min(2.5, hab[it.ref] * .5); // o que você costuma comer nesta refeição
     if (/cozid|grelhad|assad/.test(it.n)) sc += .3; // o prato pronto antes do ingrediente cru
     if (COMUNS.test(it.n)) sc += .4; // os mais comuns no Brasil
     out.push([sc - it.len / 200, it.ref]);
@@ -901,12 +914,17 @@ function telaBusca() {
 function lista() {
   let refs, vazio;
   if (!F.q.trim() && F.filtro === 'comb') return listaCombos();
+  const hab = habito(F.r), nmRef = { cafe: 'no café', almoco: 'no almoço', lanche: 'nos lanches', jantar: 'no jantar' }[F.r] || '';
   if (F.q.trim()) { refs = buscar(F.q); vazio = `Nada encontrado para “${esc(F.q)}”. Tente outra palavra ou crie o alimento.`; }
   else if (F.filtro === 'fav') { refs = S.favoritos; vazio = 'Nenhum favorito ainda. Toque na estrela ao adicionar um alimento.'; }
   else if (F.filtro === 'meus') { refs = S.meus.map(m => 'm' + m.id); vazio = 'Você ainda não criou alimentos. Use “Criar alimento” ou leia um código de barras.'; }
-  else { refs = S.recentes; vazio = 'Busque um alimento acima. Os que você usar aparecem aqui.'; }
+  else {
+    // recentes: primeiro o que você costuma comer nesta refeição (2+ dias), depois o resto pela ordem de uso
+    const costuma = Object.keys(hab).filter(x => hab[x] >= 2).sort((a, b) => hab[b] - hab[a] || S.recentes.indexOf(a) - S.recentes.indexOf(b));
+    refs = [...new Set([...costuma, ...S.recentes])]; vazio = 'Busque um alimento acima. Os que você usar aparecem aqui.';
+  }
   const fs = refs.map(alimento).filter(Boolean);
-  $('#lista').innerHTML = fs.length ? `<div class="res">${fs.map(a => `<button class="it" data-ref="${a.ref}"><span class="nm">${esc(a.nome)}</span><span class="q">${esc(a.sub)}</span><span class="k">${fmt(a.kcal)} <small>kcal/100 g</small></span></button>`).join('')}</div>` : `<p class="note">${vazio}</p>`;
+  $('#lista').innerHTML = fs.length ? `<div class="res">${fs.map(a => `<button class="it" data-ref="${a.ref}"><span class="nm">${esc(a.nome)}</span><span class="q">${esc(a.sub)}${hab[a.ref] >= 2 ? `<b class="hab"> · ${hab[a.ref]} dias ${nmRef}</b>` : ''}</span><span class="k">${fmt(a.kcal)} <small>kcal/100 g</small></span></button>`).join('')}</div>` : `<p class="note">${vazio}</p>`;
   document.querySelectorAll('#lista [data-ref]').forEach(b => b.onclick = () => telaPorcao(b.dataset.ref));
   const q = F.q.trim();
   onlSeq++; // descarta uma busca online ainda em andamento
