@@ -326,12 +326,19 @@ function calcMeta(p) {
   if (!p) return null;
   const tmb = 10 * p.peso + 6.25 * p.altura - 5 * p.idade + (p.sexo === 'm' ? 5 : -161);
   const get = tmb * p.ativ;
-  const auto = Math.max(1200, get + p.obj);
+  // piso de segurança das diretrizes de obesidade (NHLBI/AHA-ACC-TOS): 1.200 kcal mulheres, 1.500 homens
+  const piso = p.sexo === 'f' ? 1200 : 1500;
+  const auto = Math.max(piso, get + p.obj);
   const kcal = p.manual > 0 ? p.manual : auto;
-  const prot = p.peso * (p.obj < 0 ? 1.8 : 1.6);
+  // proteína: 1,2–1,6 g/kg (Dietary Guidelines 2025–2030); 1,6 no déficit (preserva massa magra) e no ganho; 1,2 para manter.
+  // Com IMC acima de 25 a conta usa o peso de referência (o do IMC 25), não o peso total — gordura não pede proteína.
+  const m2 = (p.altura / 100) ** 2, imc = p.peso / m2;
+  const pref = imc > 25 ? 25 * m2 : p.peso;
+  const gkg = p.obj === 0 ? 1.2 : 1.6;
+  const prot = pref * gkg;
   const gord = kcal * .25 / 9;
   const carb = Math.max(0, (kcal - prot * 4 - gord * 9) / 4);
-  return { tmb, get, auto, kcal, p: prot, c: carb, g: gord };
+  return { tmb, get, auto, kcal, p: prot, c: carb, g: gord, piso, imc, pref, gkg };
 }
 
 function totais(k) {
@@ -845,8 +852,8 @@ function telaPerfil() {
         <button class="btn p" id="fsv">Salvar e calcular</button></div>
       ${m ? `<div class="panel"><h2>Meta diária: ${fmt(m.kcal)} kcal</h2>
         <div class="big"><div><b>${fmt(m.tmb)}</b>metabolismo basal (Mifflin-St Jeor)</div><div><b>${fmt(m.get)}</b>gasto total com atividade</div><div><b>${fmt(m.auto)}</b>meta calculada pelo objetivo</div></div>
-        <div class="big"><div><b>${fmt(m.p)} g</b>proteína (${p.obj < 0 ? '1,8' : '1,6'} g/kg)</div><div><b>${fmt(m.c)} g</b>carboidrato (o restante)</div><div><b>${fmt(m.g)} g</b>gordura (25% das kcal)</div></div>
-        <p class="note">Estimativas para orientar o registro, não prescrição. A meta mínima calculada é 1.200 kcal; abaixo disso, só com acompanhamento profissional.</p></div>` : ''}
+        <div class="big"><div><b>${fmt(m.p)} g</b>proteína (${fmt1(m.gkg)} g/kg${m.pref < p.peso - .5 ? ` do peso de referência, ${fmt(m.pref)} kg` : ''})</div><div><b>${fmt(m.c)} g</b>carboidrato (o restante)</div><div><b>${fmt(m.g)} g</b>gordura (25% das kcal)</div></div>
+        <p class="note">Estimativas para orientar o registro, não prescrição. A meta mínima calculada é ${fmt(m.piso)} kcal (${p.sexo === 'f' ? 'mulheres' : 'homens'}); abaixo disso, só com acompanhamento profissional. O ritmo de perda vale para o começo: com o tempo o gasto do corpo cai e a perda desacelera — reveja a meta a cada 4–5 kg perdidos.</p></div>` : ''}
       <div class="panel"><h2>Backup</h2>
         <p class="note">Os dados ficam só neste aparelho. Exporte de vez em quando e guarde o arquivo.</p>
         <div class="chips"><button class="btn" id="exp">Exportar backup</button><label class="btn" style="display:grid;place-items:center;color:inherit">Importar backup<input id="imp" type="file" accept=".json,application/json" hidden></label></div></div>
